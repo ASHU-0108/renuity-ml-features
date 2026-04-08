@@ -1,44 +1,78 @@
 # renuity-ml-features
 
 Shared feature engineering library for Renuity ML Lead Scoring.
-Guarantees 100% parity between model training and live API scoring.
+Single canonical function used by both the API team and ML team — guarantees zero training/serving skew.
+
+## Installation
+
+```bash
+pip install renuity-ml-features
+```
 
 ## Structure
+
 ```
 renuity-ml-features/
-├── transformations/     # Pure Python functions — no pandas, no framework deps
-│   ├── geo.py           # Haversine distance, timezone match
-│   ├── user_agent.py    # Device, OS, browser, app source parsing
-│   ├── credit.py        # Experian/Versium extraction, credit rating
-│   ├── datetime.py      # Submission hour, months since linked
-│   ├── text.py          # Root domain extraction
-│   ├── comments.py      # Comment length and presence
-│   └── questions.py     # Question field mapping
-├── pipeline/
-│   ├── batch.py         # ML team — pandas DataFrame pipeline
-│   └── record.py        # API team — pure Python dict pipeline
-├── contracts/
-│   └── schema.py        # Agreed input/output field names
-├── tests/               # Unit tests for all transformation functions
-├── CHANGELOG.md
-└── setup.py
+├── renuity_ml_features/
+│   ├── constants.py          # Regexes, STATE_TZ map, US_TIMEZONES
+│   └── pipeline/
+│       ├── batch.py          # transform_batch(df) — all feature logic
+│       └── __init__.py       # exports: transform_batch, record_to_dict
+├── tests/
+│   └── conftest.py           # Shared 4-row sample_df fixture
+├── parity_check.py           # Smoke test — run manually to validate output
+├── setup.py
+└── CHANGELOG.md
 ```
 
 ## Usage
 
-### API (single record)
+### ML Team (batch)
+
 ```python
-from renuity_ml_features.pipeline.record import transform_record
-enriched = transform_record(lead_dict, district_lookup, lp_source_lookup, question_mapping)
+import pandas as pd
+from renuity_ml_features.pipeline import transform_batch
+
+df = pd.read_csv("leads.csv")
+df = transform_batch(df)
+# All 29 feature columns added to df
 ```
 
-### ML Training (batch)
+### API Team (single record)
+
 ```python
-from renuity_ml_features.pipeline.batch import transform_batch
-enriched_df = transform_batch(df)
+import pandas as pd
+from renuity_ml_features.pipeline import transform_batch, record_to_dict
+
+# record must already have snake_case keys (same as ML team columns)
+out = transform_batch(pd.DataFrame([record]))
+
+# Get JSON-safe dict (nan/pd.NA → None)
+result = record_to_dict(out.iloc[0])
+```
+
+## Output Columns (29)
+
+| Group | Columns |
+|---|---|
+| Temporal | `submission_local_hour`, `day_of_week` |
+| Identity matches | `zip_match`, `city_match`, `email_match`, `first_name_match` |
+| Geo | `distance_from_zip_centroid_km`, `timezone_match`, `is_non_us_timezone`, `zip_timezone` |
+| URL | `page_root_domain` |
+| Device / OS | `device_type`, `os_name`, `os_version`, `device_model` |
+| App / Browser | `app_source`, `is_in_app_browser`, `is_facebook`, `is_instagram`, `is_webview`, `browser_name`, `browser_version`, `browser_language` |
+| Credit | `experian_creditscore`, `versium_creditscore`, `versium_creditrating` |
+| Comments | `commentlength`, `commentpresent` |
+| Phone | `months_since_phone_linked` |
+
+## Smoke Test
+
+```bash
+python parity_check.py
 ```
 
 ## Versioning
-- patch (1.0.x) → bug fix, no logic change
-- minor (1.x.0) → new feature, backward compatible
-- major (x.0.0) → breaking change, API must update
+
+- patch (0.x.y) → bug fix, no logic change
+- minor (0.x.0) → new feature or logic update
+- major (x.0.0) → breaking change

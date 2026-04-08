@@ -4,51 +4,38 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Installation
 
+Both teams use the same install — pandas, numpy, and pgeocode are base dependencies:
+
 ```bash
-pip install -e .           # API team (minimal deps: tldextract, tzdata)
-pip install -e ".[ml]"     # ML team (adds pandas, numpy)
+pip install -e .
 ```
 
 ## Running Examples
 
 ```bash
-python score.py   # Runs dummy data through both API and ML pipelines, validates parity
+python parity_check.py   # Runs 4-row sample through transform_batch, validates output values
 ```
 
-There are no automated tests configured. `score.py` serves as an integration smoke test.
+There are no automated tests configured. `parity_check.py` serves as an integration smoke test.
 
 ## Architecture
 
-This is a feature engineering library for Renuity ML Lead Scoring. Its central design constraint is **100% parity** between two execution modes:
+This is a feature engineering library for Renuity ML Lead Scoring. All feature logic lives in a single canonical function:
 
-- **API team** (`pipeline/record.py`): `transform_record(record_dict, lookups, question_mapping)` — pure Python, single dict in, enriched dict out, no pandas dependency.
-- **ML team** (`pipeline/batch.py`): `transform_batch(df)` — pandas DataFrame in, enriched DataFrame out.
-
-Both pipelines call the same transformation functions from `transformations/`, which support a `mode` parameter:
-
-- `mode="scalar"` → single Python values (API)
-- `mode="vectorized"` → pandas Series/DataFrame (ML)
-- `mode="auto"` → detects input type via `_utils._is_pandas_series()`
+- **`pipeline/batch.py`**: `transform_batch(df)` — pandas DataFrame in, enriched DataFrame out. Both teams call this same function.
+  - **ML team**: loads CSV (snake_case columns) → calls `transform_batch(df)` directly
+  - **API team**: receives dict with snake_case keys → wraps in 1-row DataFrame → calls `transform_batch` → extracts result via `record_to_dict(out.iloc[0])`
 
 ### Key Layers
 
-**`contracts/schema.py`** — Agreed input/output field names. `INPUT_FIELDS` (31 fields) and `OUTPUT_FIELDS` (22 fields) are the authoritative contract between teams. API uses CamelCase field names; ML uses lowercase.
+**`constants.py`** — All magic numbers and patterns: credit score regex, rating thresholds, state→timezone mappings for all 50 US states.
 
-**`constants.py`** — All magic numbers and patterns live here: credit score regex, rating thresholds (A–E), backfill ranges per rating, state→timezone mappings for all 50 US states.
+**`pipeline/batch.py`** — The single source of truth for all feature engineering. Adding a new feature means adding it here only.
 
-**`transformations/`** — Eight independent modules. Each module is pure transformation logic with no side effects:
+**`pipeline/__init__.py`** — Exports `transform_batch` and `record_to_dict`.
 
-- `credit.py` — Experian/Versium score extraction, ZIP matching, Trestle identity matching, rating mapping (A/B/C/D/E), score backfill
-- `geo.py` — Haversine distance (TrustedForm vs ZIP coordinates), US timezone normalization/matching
-- `user_agent.py` — Device type, OS, browser, app source (Facebook/Instagram/TikTok/etc.), in-app browser flag
-- `datetime.py` — Submission hour (UTC→local via state timezone), months since phone link
-- `text.py` — eTLD+1 domain extraction via `tldextract`
-- `comments.py` — Comment length, real-comment presence (filters default template strings)
-- `questions.py` — Maps `{question, answer}` pairs to standardized field names
-- `_utils.py` — `_is_pandas_series()`, `_check_mode()`, `_is_missing()` (handles None, NaN, `"nan"` strings)
+- `record_to_dict(row)` — converts `out.iloc[0]` to a JSON-safe dict (replaces `nan`/`pd.NA` with `None`)
 
-**`pipeline/`** — Orchestrators that call transformations in sequence. Adding a new feature means: (1) add to a transformation module, (2) call it in both `record.py` and `batch.py`, (3) add output field to `contracts/schema.py`.
+### Output Columns (29 total)
 
-### Dependency Isolation
-
-`_utils._is_pandas_series()` uses `type(x).__name__` to detect pandas types **without importing pandas**. This keeps the API-team install lightweight. Never add a top-level `import pandas` outside the `[ml]` optional code paths.
+`submission_local_hour`, `day_of_week`, `zip_match`, `city_match`, `email_match`, `first_name_match`, `months_since_phone_linked`, `distance_from_zip_centroid_km`, `page_root_domain`, `timezone_match`, `is_non_us_timezone`, `zip_timezone`, `device_type`, `os_name`, `os_version`, `device_model`, `app_source`, `is_in_app_browser`, `is_facebook`, `is_instagram`, `is_webview`, `browser_name`, `browser_version`, `browser_language`, `commentlength`, `commentpresent`, `experian_creditscore`, `versium_creditscore`, `versium_creditrating`
