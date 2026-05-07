@@ -1,0 +1,21 @@
+{
+  "_meta": {
+    "artifact": "DOMAIN_MODEL.json",
+    "system": "renuity-ml-features",
+    "version": "1.0.6",
+    "produced_by": "BCE Stage 2 Session F03 (CC)",
+    "date": "2026-05-05",
+    "bce_version": "v2.2",
+    "path": "A — Custodian-Led Extraction",
+    "sparse": true,
+    "catalogBacked": false,
+    "metricsLayer": false,
+    "session_f_disposition": "SPARSE STUB",
+    "canonical_layer_boundary": "N/A"
+  },
+  "annotations": [
+    "Session F produced a sparse stub — no detectable data layer. renuity-ml-features is a stateless feature engineering library with no persistent schema, ORM models, migration scripts, or DDL. It processes transient pandas DataFrames and owns no domain entities. The input column contract (upstream DataFrame shape) and the output column contract (29 feature columns) are implementation details of the pipeline layer, not domain entities in the BCE sense. A full domain model of the lead data processed by this package resides with its consumers: the ML pipeline and the Global Model API."
+  ],
+  "nodes": [],
+  "edges": []
+}
